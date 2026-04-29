@@ -64,7 +64,7 @@ function loadAppData() {
 }
 
 function sortKoreanNames(names) {
-  return [...names].sort((a, b) => a.localeCompare(b, "ko-KR"));
+  return [...names].sort((a, b) => a.localeCompare(b.name, "ko-KR"));
 }
 
 function parseNamesFromText(text) {
@@ -109,6 +109,9 @@ export default function App() {
 
   const [screen, setScreen] = useState("home");
   const [screenPhase, setScreenPhase] = useState("in");
+  const [assignmentMode, setAssignmentMode] = useState("random");
+  const [pendingMember, setPendingMember] = useState(null);
+  const [lastAssignedMember, setLastAssignedMember] = useState(null);
 
   const [memberNames, setMemberNames] = useState(savedData.memberNames);
   const [members, setMembers] = useState(
@@ -183,6 +186,7 @@ export default function App() {
         if (prev <= 1) {
           clearInterval(countdownTimer);
           setResultText("");
+          setLastAssignedMember(null);
           navigateTo("home");
           return 0;
         }
@@ -204,18 +208,14 @@ export default function App() {
     );
   }
 
-  function handleAssignMember(memberId) {
+  function assignMemberToRandomGroup(memberId) {
     const selectedMember = members.find((member) => member.id === memberId);
-
-    if (!selectedMember || selectedMember.assigned) {
-      return;
-    }
+    if (!selectedMember || selectedMember.assigned) return;
 
     const availableGroups = groupSettings.filter((group) => {
       const currentCount = members.filter(
         (member) => member.group === group.groupNumber
       ).length;
-
       return currentCount < group.capacity;
     });
 
@@ -258,6 +258,12 @@ export default function App() {
     );
 
     setMembers(updatedMembers);
+    setLastAssignedMember({
+      memberId,
+      name: selectedMember.name,
+      groupNumber: chosenGroup.groupNumber,
+      isLeader: shouldBecomeLeader,
+    });
 
     if (shouldBecomeLeader) {
       setResultText(
@@ -272,11 +278,116 @@ export default function App() {
     navigateTo("result");
   }
 
+  function assignMemberToSpecificGroup(memberId, groupNumber) {
+    const selectedMember = members.find((member) => member.id === memberId);
+    if (!selectedMember || selectedMember.assigned) return;
+
+    const targetGroup = groupSettings.find(
+      (group) => group.groupNumber === groupNumber
+    );
+    if (!targetGroup) return;
+
+    const currentGroupMembers = members.filter(
+      (member) => member.group === groupNumber
+    );
+
+    if (currentGroupMembers.length >= targetGroup.capacity) {
+      alert("해당 조는 이미 정원이 가득 찼습니다.");
+      return;
+    }
+
+    const alreadyHasLeader = currentGroupMembers.some((member) => member.isLeader);
+
+    let shouldBecomeLeader = false;
+
+    if (leaderEnabled && !alreadyHasLeader) {
+      const currentCount = currentGroupMembers.length;
+      const remainingSlotsIncludingThisOne = targetGroup.capacity - currentCount;
+
+      if (remainingSlotsIncludingThisOne <= 1) {
+        shouldBecomeLeader = true;
+      } else {
+        shouldBecomeLeader = Math.random() < 1 / remainingSlotsIncludingThisOne;
+      }
+    }
+
+    const updatedMembers = members.map((member) =>
+      member.id === memberId
+        ? {
+            ...member,
+            assigned: true,
+            group: groupNumber,
+            isLeader: shouldBecomeLeader,
+          }
+        : member
+    );
+
+    setMembers(updatedMembers);
+    setLastAssignedMember({
+      memberId,
+      name: selectedMember.name,
+      groupNumber,
+      isLeader: shouldBecomeLeader,
+    });
+
+    if (shouldBecomeLeader) {
+      setResultText(
+        `${selectedMember.name}님은 ${groupNumber}조 조장으로 배치되었습니다.`
+      );
+    } else {
+      setResultText(`${selectedMember.name}님은 ${groupNumber}조에 배치되었습니다.`);
+    }
+
+    setPendingMember(null);
+    navigateTo("result");
+  }
+
+  function handleAssignMember(memberId) {
+    const selectedMember = members.find((member) => member.id === memberId);
+    if (!selectedMember || selectedMember.assigned) return;
+
+    if (assignmentMode === "manual") {
+      setPendingMember(selectedMember);
+      navigateTo("chooseGroup");
+      return;
+    }
+
+    assignMemberToRandomGroup(memberId);
+  }
+
+  function handleUndoLastAssignment() {
+    if (!lastAssignedMember) return;
+
+    const updatedMembers = members.map((member) =>
+      member.id === lastAssignedMember.memberId
+        ? {
+            ...member,
+            assigned: false,
+            group: null,
+            isLeader: false,
+          }
+        : member
+    );
+
+    setMembers(updatedMembers);
+    setResultText("");
+    setCountdown(5);
+    setLastAssignedMember(null);
+
+    if (assignmentMode === "manual") {
+      setPendingMember(null);
+    }
+
+    navigateTo("apply");
+  }
+
   function handleResetAllAssignments() {
     setMembers(createMembersFromNames(memberNames));
     setResultText("");
     setCountdown(5);
     setShowResetConfirm(false);
+    setPendingMember(null);
+    setLastAssignedMember(null);
     alert("모든 조의 배치가 초기화되었습니다.");
   }
 
@@ -335,7 +446,9 @@ export default function App() {
       return;
     }
 
-    const sortedNames = sortKoreanNames(uniqueNames);
+    const sortedNames = [...uniqueNames].sort((a, b) =>
+      a.localeCompare(b, "ko-KR")
+    );
 
     const finalCapacities = useEqualCapacity
       ? Array.from(
@@ -363,6 +476,8 @@ export default function App() {
     setLeaderEnabled(draftLeaderEnabled);
     setResultText("");
     setCountdown(5);
+    setPendingMember(null);
+    setLastAssignedMember(null);
 
     saveAppData(sortedNames, nextGroupSettings, draftLeaderEnabled);
 
@@ -381,6 +496,7 @@ export default function App() {
   const useVideoBackground =
     screen === "home" ||
     screen === "apply" ||
+    screen === "chooseGroup" ||
     screen === "result" ||
     screen === "allResults" ||
     screen === "settings";
@@ -637,27 +753,43 @@ export default function App() {
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: "28px",
+                gap: "22px",
                 width: "100%",
               }}
             >
-              <button
-                className="pressable"
-                style={heroGlassButtonStyle}
-                onClick={() => navigateTo("apply")}
+              <div
+                className="stagger-item"
+                style={{
+                  ...stagger(110),
+                  width: "100%",
+                  maxWidth: "980px",
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "22px",
+                }}
               >
-                <span
-                  style={{
-                    fontFamily: "'MaplestoryBold', sans-serif",
-                    fontSize: "54px",
-                    lineHeight: 1.15,
-                    color: "#ffffff",
-                    textShadow: "0 4px 18px rgba(0,0,0,0.20)",
+                <button
+                  className="pressable"
+                  style={heroHalfGlassButtonStyle}
+                  onClick={() => {
+                    setAssignmentMode("random");
+                    navigateTo("apply");
                   }}
                 >
-                  참석하기
-                </span>
-              </button>
+                  <span style={heroLabelStyle}>참석하기</span>
+                </button>
+
+                <button
+                  className="pressable"
+                  style={heroHalfGlassButtonStyle}
+                  onClick={() => {
+                    setAssignmentMode("manual");
+                    navigateTo("apply");
+                  }}
+                >
+                  <span style={heroLabelStyle}>지정 참석하기</span>
+                </button>
+              </div>
 
               <div
                 className="stagger-item"
@@ -691,27 +823,29 @@ export default function App() {
         ) : screen === "apply" ? (
           <div
             className={screenMotionClass}
-            style={{
-              position: "relative",
-              zIndex: 2,
-              width: "100%",
-              height: "100vh",
-              padding: "42px 56px 36px",
-              display: "flex",
-              flexDirection: "column",
-            }}
+            style={fullScreenPageStyle}
           >
             <div
               className="stagger-item"
               style={{
                 ...stagger(20),
                 display: "flex",
-                justifyContent: "flex-end",
+                justifyContent: "space-between",
                 alignItems: "center",
                 gap: "18px",
                 marginBottom: "28px",
               }}
             >
+              <div
+                style={{
+                  color: "#fff",
+                  fontSize: "28px",
+                  fontWeight: "bold",
+                }}
+              >
+                {assignmentMode === "manual" ? "지정 참석하기" : "참석하기"}
+              </div>
+
               <button
                 className="pressable"
                 style={{
@@ -819,19 +953,131 @@ export default function App() {
               </button>
             </div>
           </div>
+        ) : screen === "chooseGroup" ? (
+          <div className={screenMotionClass} style={fullScreenPageStyle}>
+            <div
+              className="stagger-item"
+              style={{
+                ...stagger(30),
+                color: "#fff",
+                fontSize: "42px",
+                fontWeight: "bold",
+                textAlign: "center",
+                marginBottom: "14px",
+              }}
+            >
+              배정할 조를 선택하세요
+            </div>
+
+            <div
+              className="stagger-item"
+              style={{
+                ...stagger(90),
+                color: "rgba(255,255,255,0.92)",
+                fontSize: "28px",
+                textAlign: "center",
+                marginBottom: "30px",
+              }}
+            >
+              {pendingMember?.name}님을 어느 조에 넣을까요?
+            </div>
+
+            <div
+              className="stagger-item"
+              style={{
+                ...stagger(150),
+                flex: 1,
+                minHeight: 0,
+                borderRadius: "34px",
+                padding: "28px",
+                background: "rgba(255,255,255,0.12)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                backdropFilter: "blur(8px)",
+                WebkitBackdropFilter: "blur(8px)",
+                boxShadow:
+                  "0 18px 50px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.12)",
+                overflowY: "auto",
+              }}
+            >
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "20px",
+                }}
+              >
+                {groupSettings.map((group, index) => {
+                  const currentCount = members.filter(
+                    (member) => member.group === group.groupNumber
+                  ).length;
+
+                  const isFull = currentCount >= group.capacity;
+
+                  return (
+                    <button
+                      key={group.groupNumber}
+                      className="pressable stagger-item"
+                      style={{
+                        ...stagger(190 + index * 28, 0),
+                        minHeight: "130px",
+                        borderRadius: "24px",
+                        border: "1px solid rgba(255,255,255,0.22)",
+                        background: isFull
+                          ? "rgba(255,255,255,0.08)"
+                          : "linear-gradient(135deg, rgba(255,255,255,0.18), rgba(255,255,255,0.06))",
+                        color: "#ffffff",
+                        fontSize: "32px",
+                        fontWeight: "bold",
+                        cursor: isFull ? "not-allowed" : "pointer",
+                        opacity: isFull ? 0.5 : 1,
+                      }}
+                      disabled={isFull}
+                      onClick={() =>
+                        assignMemberToSpecificGroup(
+                          pendingMember.id,
+                          group.groupNumber
+                        )
+                      }
+                    >
+                      {group.groupNumber}조
+                      <br />
+                      <span style={{ fontSize: "20px" }}>
+                        {currentCount}/{group.capacity}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              className="stagger-item"
+              style={{
+                ...stagger(280),
+                marginTop: "24px",
+                display: "flex",
+                justifyContent: "center",
+              }}
+            >
+              <button
+                className="pressable"
+                style={{
+                  ...glassSecondaryButtonStyle,
+                  maxWidth: "360px",
+                  minHeight: "82px",
+                  fontSize: "28px",
+                }}
+                onClick={() => {
+                  setPendingMember(null);
+                  navigateTo("apply");
+                }}
+              >
+                뒤로 가기
+              </button>
+            </div>
+          </div>
         ) : screen === "allResults" ? (
-          <div
-            className={screenMotionClass}
-            style={{
-              position: "relative",
-              zIndex: 2,
-              width: "100%",
-              height: "100vh",
-              padding: "38px 46px 34px",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
+          <div className={screenMotionClass} style={fullScreenPageStyle}>
             <div
               style={{
                 position: "relative",
@@ -1017,18 +1263,7 @@ export default function App() {
             </div>
           </div>
         ) : screen === "settings" ? (
-          <div
-            className={screenMotionClass}
-            style={{
-              position: "relative",
-              zIndex: 2,
-              width: "100%",
-              height: "100vh",
-              padding: "38px 46px 34px",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
+          <div className={screenMotionClass} style={fullScreenPageStyle}>
             <div
               className="stagger-item"
               style={{
@@ -1154,7 +1389,6 @@ export default function App() {
                         className="pressable"
                         style={arrowOnlyButtonStyle}
                         onClick={() => handleAdjustGroupCount(-1)}
-                        aria-label="조 개수 줄이기"
                       >
                         <ArrowIcon direction="down" />
                       </button>
@@ -1164,7 +1398,6 @@ export default function App() {
                         className="pressable"
                         style={arrowOnlyButtonStyle}
                         onClick={() => handleAdjustGroupCount(1)}
-                        aria-label="조 개수 늘리기"
                       >
                         <ArrowIcon direction="up" />
                       </button>
@@ -1185,7 +1418,6 @@ export default function App() {
                           className="pressable"
                           style={arrowOnlyButtonStyle}
                           onClick={() => handleAdjustEqualCapacity(-1)}
-                          aria-label="조 인원 줄이기"
                         >
                           <ArrowIcon direction="down" />
                         </button>
@@ -1195,7 +1427,6 @@ export default function App() {
                           className="pressable"
                           style={arrowOnlyButtonStyle}
                           onClick={() => handleAdjustEqualCapacity(1)}
-                          aria-label="조 인원 늘리기"
                         >
                           <ArrowIcon direction="up" />
                         </button>
@@ -1284,7 +1515,6 @@ export default function App() {
                               className="pressable"
                               style={arrowOnlyButtonStyle}
                               onClick={() => handleAdjustCustomCapacity(index, -1)}
-                              aria-label={`${index + 1}조 인원 줄이기`}
                             >
                               <ArrowIcon direction="down" />
                             </button>
@@ -1296,7 +1526,6 @@ export default function App() {
                               className="pressable"
                               style={arrowOnlyButtonStyle}
                               onClick={() => handleAdjustCustomCapacity(index, 1)}
-                              aria-label={`${index + 1}조 인원 늘리기`}
                             >
                               <ArrowIcon direction="up" />
                             </button>
@@ -1422,7 +1651,7 @@ export default function App() {
               position: "relative",
               zIndex: 2,
               width: "100%",
-              maxWidth: "460px",
+              maxWidth: "520px",
               backgroundColor: "white",
               borderRadius: "20px",
               padding: "32px 24px",
@@ -1457,22 +1686,44 @@ export default function App() {
               {resultText}
             </div>
 
-            <button
-              className="pressable stagger-item"
+            <div
+              className="stagger-item"
               style={{
                 ...stagger(170),
-                ...buttonStyle,
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "12px",
                 marginBottom: "16px",
-                fontFamily: "'Paperlogy', sans-serif",
-              }}
-              onClick={() => {
-                setResultText("");
-                setCountdown(5);
-                navigateTo("home");
               }}
             >
-              홈 화면으로 돌아가기
-            </button>
+              <button
+                className="pressable"
+                style={{
+                  ...buttonStyle,
+                  backgroundColor: "#ef4444",
+                  fontFamily: "'Paperlogy', sans-serif",
+                }}
+                onClick={handleUndoLastAssignment}
+              >
+                잘못 눌렀어요
+              </button>
+
+              <button
+                className="pressable"
+                style={{
+                  ...buttonStyle,
+                  fontFamily: "'Paperlogy', sans-serif",
+                }}
+                onClick={() => {
+                  setResultText("");
+                  setCountdown(5);
+                  setLastAssignedMember(null);
+                  navigateTo("home");
+                }}
+              >
+                홈으로 가기
+              </button>
+            </div>
 
             <p
               className="stagger-item"
@@ -1583,6 +1834,16 @@ export default function App() {
   );
 }
 
+const fullScreenPageStyle = {
+  position: "relative",
+  zIndex: 2,
+  width: "100%",
+  height: "100vh",
+  padding: "38px 46px 34px",
+  display: "flex",
+  flexDirection: "column",
+};
+
 const buttonStyle = {
   padding: "16px",
   fontSize: "18px",
@@ -1595,11 +1856,10 @@ const buttonStyle = {
   width: "100%",
 };
 
-const heroGlassButtonStyle = {
-  width: "520px",
-  maxWidth: "100%",
-  aspectRatio: "1 / 1",
-  borderRadius: "44px",
+const heroHalfGlassButtonStyle = {
+  width: "100%",
+  minHeight: "260px",
+  borderRadius: "40px",
   border: "1px solid rgba(255,255,255,0.24)",
   background:
     "linear-gradient(135deg, rgba(255,255,255,0.18), rgba(255,255,255,0.06))",
@@ -1612,6 +1872,14 @@ const heroGlassButtonStyle = {
   justifyContent: "center",
   cursor: "pointer",
   padding: "24px",
+};
+
+const heroLabelStyle = {
+  fontFamily: "'MaplestoryBold', sans-serif",
+  fontSize: "44px",
+  lineHeight: 1.2,
+  color: "#ffffff",
+  textShadow: "0 4px 18px rgba(0,0,0,0.20)",
 };
 
 const glassSecondaryButtonStyle = {

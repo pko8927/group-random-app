@@ -63,10 +63,6 @@ function loadAppData() {
   }
 }
 
-function sortKoreanNames(names) {
-  return [...names].sort((a, b) => a.localeCompare(b.name, "ko-KR"));
-}
-
 function parseNamesFromText(text) {
   return text
     .split("\n")
@@ -722,34 +718,19 @@ export default function App() {
               zIndex: 2,
               width: "100%",
               maxWidth: "1500px",
+              minHeight: "100vh",
               display: "flex",
               flexDirection: "column",
+              justifyContent: "center",
               alignItems: "center",
+              transform: "translateY(-56px)",
+              paddingBottom: "90px",
             }}
           >
-            <h1
-              className="stagger-item"
-              style={{
-                ...stagger(20),
-                marginTop: 0,
-                marginBottom: "34px",
-                color: "rgba(255,255,255,0.96)",
-                fontFamily: "'Paperlogy', sans-serif",
-                fontSize: "54px",
-                lineHeight: 1.28,
-                textAlign: "center",
-                textShadow: "0 6px 24px rgba(0,0,0,0.22)",
-              }}
-            >
-              모두교회에 오신 여러분,
-              <br />
-              환영합니다!
-            </h1>
-
             <div
               className="stagger-item"
               style={{
-                ...stagger(90),
+                ...stagger(70),
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
@@ -819,12 +800,28 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            <div
+              className="stagger-item"
+              style={{
+                ...stagger(250),
+                position: "absolute",
+                bottom: "26px",
+                left: 0,
+                right: 0,
+                textAlign: "center",
+                color: "rgba(255,255,255,0.78)",
+                fontSize: "16px",
+                fontFamily: "'Paperlogy', sans-serif",
+                letterSpacing: "0.02em",
+                textShadow: "0 2px 10px rgba(0,0,0,0.18)",
+              }}
+            >
+              엠마오연구소 만듦
+            </div>
           </div>
         ) : screen === "apply" ? (
-          <div
-            className={screenMotionClass}
-            style={fullScreenPageStyle}
-          >
+          <div className={screenMotionClass} style={fullScreenPageStyle}>
             <div
               className="stagger-item"
               style={{
